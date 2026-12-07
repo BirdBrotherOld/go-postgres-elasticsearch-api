@@ -1,2 +1,12 @@
+# Rahasia
 .env
+
+# Hasil build
 *.exe
+*.out
+/tmp/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store

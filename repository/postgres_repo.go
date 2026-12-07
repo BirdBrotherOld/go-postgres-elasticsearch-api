@@ -36,3 +36,28 @@ func (r *PostgresRepo) Delete(ctx context.Context, id int) (int64, error) {
 	}
 	return cmdTag.RowsAffected(), nil
 }
+
+func (r *PostgresRepo) List(ctx context.Context, limit, offset int) ([]models.Product, int, error) {
+	var total int
+	if err := r.db.QueryRow(ctx, `SELECT COUNT(*) FROM products`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.Query(ctx,
+		`SELECT id, name, description, price FROM products ORDER BY id DESC LIMIT $1 OFFSET $2`,
+		limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	products := []models.Product{} // slice kosong, bukan nil, supaya JSON-nya [] dan bukan null
+	for rows.Next() {
+		var p models.Product
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price); err != nil {
+			return nil, 0, err
+		}
+		products = append(products, p)
+	}
+	return products, total, rows.Err()
+}
