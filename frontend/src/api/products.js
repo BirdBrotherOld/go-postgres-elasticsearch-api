@@ -10,12 +10,17 @@ async function request(path, options = {}) {
   return data
 }
 
-export function searchProducts({ q, minPrice, maxPrice }) {
-  const params = new URLSearchParams({ q })
+// `signal` (AbortSignal) opsional: dipakai untuk membatalkan request lama
+// saat user mengetik cepat, supaya hasil lama tidak menimpa hasil baru.
+export function searchProducts({ q, minPrice, maxPrice, page = 1, limit = 12, signal }) {
+  const params = new URLSearchParams({ q, page, limit })
   if (minPrice) params.set('min_price', minPrice)
   if (maxPrice) params.set('max_price', maxPrice)
-  return request(`/search?${params}`)
+  return request(`/search?${params}`, { signal })
 }
+
+export const listProducts = ({ page = 1, limit = 12, signal } = {}) =>
+  request(`/products?page=${page}&limit=${limit}`, { signal })
 
 export const createProduct = (p) =>
   request('/products', { method: 'POST', body: JSON.stringify(p) })
@@ -25,6 +30,3 @@ export const updateProduct = (id, p) =>
 
 export const deleteProduct = (id) =>
   request(`/products/${id}`, { method: 'DELETE' })
-
-export const listProducts = ({ page = 1, limit = 10 } = {}) =>
-  request(`/products?page=${page}&limit=${limit}`)
