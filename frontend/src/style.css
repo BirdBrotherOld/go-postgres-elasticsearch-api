@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f4f5fa;
   --surface: #ffffff;
   --text: #1b2033;
@@ -10,13 +10,34 @@
   --primary-hover: #4338ca;
   --danger: #dc2626;
   --danger-soft: #fef2f2;
+  --success: #16a34a;
   --ring: rgba(79, 70, 229, 0.25);
   --radius: 14px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 16px rgba(16, 24, 40, 0.06);
 }
 
+/* Mode gelap pilihan user (tombol di sidebar) */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0e1120;
+  --surface: #171b2f;
+  --text: #e9ebf5;
+  --muted: #98a2b8;
+  --border: #262c47;
+  --hover: #1f2540;
+  --primary: #6366f1;
+  --primary-hover: #7b7ef5;
+  --danger: #ef4444;
+  --danger-soft: #2a1620;
+  --success: #22c55e;
+  --ring: rgba(99, 102, 241, 0.35);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+/* Sebelum pilihan tersimpan: ikuti pengaturan sistem */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
+    color-scheme: dark;
     --bg: #0e1120;
     --surface: #171b2f;
     --text: #e9ebf5;
@@ -27,12 +48,15 @@
     --primary-hover: #7b7ef5;
     --danger: #ef4444;
     --danger-soft: #2a1620;
+    --success: #22c55e;
     --ring: rgba(99, 102, 241, 0.35);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
   }
 }
 
 * { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
@@ -46,7 +70,15 @@ body {
 h1, h2, h3 { margin: 0; line-height: 1.25; }
 p { margin: 0; }
 
-.container { max-width: 1080px; margin: 0 auto; padding: 0 1.25rem; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 
 /* Kartu dasar */
 .card {
@@ -55,6 +87,14 @@ p { margin: 0; }
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.card-head h2 { font-size: 1.05rem; }
 
 /* Tombol */
 .btn {
@@ -101,5 +141,5 @@ p { margin: 0; }
 textarea.input { resize: vertical; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
+  * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

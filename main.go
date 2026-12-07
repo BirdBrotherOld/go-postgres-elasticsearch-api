@@ -95,6 +95,7 @@ func main() {
 	r.POST("/products", productHandler.Create)
 	r.GET("/products", productHandler.List)
 	r.GET("/search", productHandler.Search)
+	r.GET("/stats", productHandler.Stats)
 	r.PUT("/products/:id", productHandler.Update)
 	r.DELETE("/products/:id", productHandler.Delete)
 

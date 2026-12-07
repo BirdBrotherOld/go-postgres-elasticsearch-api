@@ -3,23 +3,48 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import Icon from './components/Icon.vue'
 import Modal from './components/Modal.vue'
 import Pagination from './components/Pagination.vue'
-import ProductCard from './components/ProductCard.vue'
+import PriceChart from './components/PriceChart.vue'
 import ProductForm from './components/ProductForm.vue'
+import ProductTable from './components/ProductTable.vue'
+import Sidebar from './components/Sidebar.vue'
+import StatCard from './components/StatCard.vue'
 import ToastHost from './components/ToastHost.vue'
+import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
+import { rupiah, number } from './utils/format'
 import {
-  listProducts, searchProducts, createProduct, updateProduct, deleteProduct,
+  listProducts, searchProducts, getStats, createProduct, updateProduct, deleteProduct,
 } from './api/products'
 
-const PAGE_SIZE = 12
+const PAGE_SIZE = 10
 const { push } = useToast()
+const { isDark, init: initTheme, toggle: toggleTheme } = useTheme()
+initTheme()
 
-// Filter
+// ---------- Statistik ----------
+const stats = ref(null)
+const statsLoading = ref(false)
+const statsError = ref('')
+
+async function loadStats() {
+  statsLoading.value = true
+  statsError.value = ''
+  try {
+    stats.value = await getStats()
+  } catch (e) {
+    statsError.value = e.message
+  } finally {
+    statsLoading.value = false
+  }
+}
+
+const hasProducts = computed(() => (stats.value?.total ?? 0) > 0)
+
+// ---------- Filter & daftar ----------
 const q = ref('')
 const minPrice = ref('')
 const maxPrice = ref('')
 
-// Data
 const products = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -27,16 +52,6 @@ const totalPages = ref(1)
 const loading = ref(false)
 const error = ref('')
 const shownQuery = ref('') // kata kunci yang sedang ditampilkan hasilnya ('' = daftar biasa)
-
-// Form tambah / ubah
-const formOpen = ref(false)
-const editing = ref(null)
-const saving = ref(false)
-const formError = ref('')
-
-// Konfirmasi hapus
-const toDelete = ref(null)
-const deleting = ref(false)
 
 const isSet = (v) => v !== '' && v !== null && v !== undefined
 const hasKeyword = computed(() => q.value.trim() !== '')
@@ -46,8 +61,8 @@ const priceIgnored = computed(() => !hasKeyword.value && (isSet(minPrice.value) 
 
 const meta = computed(() =>
   shownQuery.value
-    ? `${total.value} hasil untuk “${shownQuery.value}”`
-    : `${total.value} produk`
+    ? `${number(total.value)} hasil untuk “${shownQuery.value}”`
+    : `${number(total.value)} produk`
 )
 
 let ctrl = null // untuk membatalkan request lama
@@ -112,10 +127,21 @@ function resetFilters() {
 
 function goToPage(p) {
   load(p)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  document.getElementById('produk')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-// Tambah / ubah
+// Setelah data berubah: muat ulang daftar dan statistik
+async function refreshAll() {
+  loadStats()
+  await load(page.value)
+}
+
+// ---------- Tambah / ubah ----------
+const formOpen = ref(false)
+const editing = ref(null)
+const saving = ref(false)
+const formError = ref('')
+
 function openCreate() {
   editing.value = null
   formError.value = ''
@@ -145,7 +171,7 @@ async function save(payload) {
       push('Produk ditambahkan')
     }
     formOpen.value = false
-    await load(page.value)
+    await refreshAll()
   } catch (e) {
     formError.value = e.message // ditampilkan di dalam modal
   } finally {
@@ -153,7 +179,10 @@ async function save(payload) {
   }
 }
 
-// Hapus
+// ---------- Hapus ----------
+const toDelete = ref(null)
+const deleting = ref(false)
+
 function askDelete(p) {
   toDelete.value = p
 }
@@ -169,7 +198,7 @@ async function confirmDelete() {
     await deleteProduct(p.id)
     toDelete.value = null
     push(`“${p.name}” dihapus`)
-    await load(page.value)
+    await refreshAll()
   } catch (e) {
     toDelete.value = null
     push(e.message, 'error')
@@ -178,88 +207,161 @@ async function confirmDelete() {
   }
 }
 
-onMounted(() => load(1))
+// ---------- Sorotan menu sidebar sesuai bagian yang sedang terlihat ----------
+const activeSection = ref('ringkasan')
+const secRingkasan = ref(null)
+const secProduk = ref(null)
+let observer = null
+
+onMounted(() => {
+  loadStats()
+  load(1)
+
+  observer = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) if (e.isIntersecting) activeSection.value = e.target.id
+    },
+    { rootMargin: '-30% 0px -60% 0px' }
+  )
+  for (const el of [secRingkasan.value, secProduk.value]) if (el) observer.observe(el)
+})
+
 onBeforeUnmount(() => {
   clearTimeout(timer)
   ctrl?.abort()
+  observer?.disconnect()
 })
 </script>
 
 <template>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div>
-        <h1>Katalog Produk</h1>
-        <p class="subtitle">Kelola produk dan cari dengan cepat</p>
-      </div>
-      <button class="btn btn-primary" @click="openCreate">
-        <Icon name="plus" :size="18" /> Tambah produk
-      </button>
-    </div>
-  </header>
+  <div class="shell">
+    <Sidebar :active="activeSection" :dark="isDark" @toggle-theme="toggleTheme" />
 
-  <main class="container">
-    <form class="toolbar card" role="search" @submit.prevent="submitSearch">
-      <div class="search-box">
-        <Icon name="search" :size="18" />
-        <input
-          v-model="q"
-          class="input"
-          type="search"
-          placeholder="Cari produk (toleran typo)…"
-          aria-label="Kata kunci"
-        />
-      </div>
-      <input v-model="minPrice" class="input price" type="number" min="0" placeholder="Harga min" aria-label="Harga minimum" />
-      <input v-model="maxPrice" class="input price" type="number" min="0" placeholder="Harga max" aria-label="Harga maksimum" />
-      <button v-if="hasFilter" type="button" class="btn btn-ghost" @click="resetFilters">Reset</button>
-    </form>
-
-    <p v-if="priceIgnored" class="note">Filter harga berlaku saat kamu mengetik kata kunci pencarian.</p>
-
-    <div v-if="error" class="alert" role="alert">
-      <Icon name="alert" :size="18" />
-      <span>{{ error }}</span>
-      <button class="btn btn-ghost btn-sm" @click="load(page)">Coba lagi</button>
-    </div>
-
-    <p v-if="!error && (products.length || shownQuery)" class="meta" aria-live="polite">{{ meta }}</p>
-
-    <!-- Memuat pertama kali -->
-    <section v-if="loading && !products.length" class="grid" aria-busy="true">
-      <div v-for="n in 6" :key="n" class="card skeleton" />
-    </section>
-
-    <!-- Daftar produk -->
-    <section v-else-if="products.length" class="grid" :class="{ dim: loading }">
-      <ProductCard
-        v-for="p in products"
-        :key="p.id"
-        :product="p"
-        @edit="openEdit"
-        @remove="askDelete"
-      />
-    </section>
-
-    <!-- Kosong -->
-    <div v-else-if="!error && !loading" class="empty card">
-      <Icon name="box" :size="40" />
-      <template v-if="shownQuery">
-        <h2>Tidak ada hasil untuk “{{ shownQuery }}”</h2>
-        <p>Coba kata kunci lain atau longgarkan filter harga.</p>
-        <button class="btn btn-ghost" @click="resetFilters">Hapus pencarian</button>
-      </template>
-      <template v-else>
-        <h2>Belum ada produk</h2>
-        <p>Mulai dengan menambahkan produk pertamamu.</p>
+    <div class="content">
+      <header class="page-head">
+        <div>
+          <h1>Dashboard</h1>
+          <p class="muted">Ringkasan katalog dan pengelolaan produk</p>
+        </div>
         <button class="btn btn-primary" @click="openCreate">
           <Icon name="plus" :size="18" /> Tambah produk
         </button>
-      </template>
-    </div>
+      </header>
 
-    <Pagination v-if="totalPages > 1" :page="page" :total-pages="totalPages" @change="goToPage" />
-  </main>
+      <!-- Ringkasan -->
+      <section id="ringkasan" ref="secRingkasan" class="section" aria-label="Ringkasan">
+        <div v-if="statsError" class="alert" role="alert">
+          <Icon name="alert" :size="18" />
+          <span>Statistik gagal dimuat: {{ statsError }}</span>
+          <button class="btn btn-ghost btn-sm" @click="loadStats">Coba lagi</button>
+        </div>
+
+        <div class="stats">
+          <StatCard
+            label="Total produk"
+            icon="box"
+            :hue="245"
+            :loading="statsLoading && !stats"
+            :value="stats ? number(stats.total) : '—'"
+          />
+          <StatCard
+            label="Harga rata-rata"
+            icon="coins"
+            :hue="200"
+            :loading="statsLoading && !stats"
+            :value="hasProducts ? rupiah(Math.round(stats.avg_price)) : '—'"
+          />
+          <StatCard
+            label="Termahal"
+            icon="up"
+            :hue="150"
+            :loading="statsLoading && !stats"
+            :value="hasProducts ? rupiah(stats.max_price) : '—'"
+            :sub="hasProducts ? stats.priciest_name : ''"
+          />
+          <StatCard
+            label="Termurah"
+            icon="down"
+            :hue="25"
+            :loading="statsLoading && !stats"
+            :value="hasProducts ? rupiah(stats.min_price) : '—'"
+            :sub="hasProducts ? stats.cheapest_name : ''"
+          />
+        </div>
+
+        <div class="card pad">
+          <div class="card-head">
+            <h2>Sebaran harga</h2>
+            <span class="muted">Jumlah produk per rentang harga</span>
+          </div>
+          <PriceChart :buckets="stats?.price_buckets ?? []" :loading="statsLoading && !stats" />
+        </div>
+      </section>
+
+      <!-- Daftar produk -->
+      <section id="produk" ref="secProduk" class="section" aria-label="Daftar produk">
+        <div class="card pad">
+          <div class="card-head">
+            <h2>Daftar produk</h2>
+            <span v-if="!error && (products.length || shownQuery)" class="muted" aria-live="polite">{{ meta }}</span>
+          </div>
+
+          <form class="toolbar" role="search" @submit.prevent="submitSearch">
+            <div class="search-box">
+              <Icon name="search" :size="18" />
+              <input
+                v-model="q"
+                class="input"
+                type="search"
+                placeholder="Cari produk (toleran typo)…"
+                aria-label="Kata kunci"
+              />
+            </div>
+            <input v-model="minPrice" class="input price" type="number" min="0" placeholder="Harga min" aria-label="Harga minimum" />
+            <input v-model="maxPrice" class="input price" type="number" min="0" placeholder="Harga max" aria-label="Harga maksimum" />
+            <button v-if="hasFilter" type="button" class="btn btn-ghost" @click="resetFilters">Reset</button>
+          </form>
+
+          <p v-if="priceIgnored" class="note">Filter harga berlaku saat kamu mengetik kata kunci pencarian.</p>
+
+          <div v-if="error" class="alert" role="alert">
+            <Icon name="alert" :size="18" />
+            <span>{{ error }}</span>
+            <button class="btn btn-ghost btn-sm" @click="load(page)">Coba lagi</button>
+          </div>
+
+          <!-- Memuat pertama kali -->
+          <div v-if="loading && !products.length" class="skel-rows" aria-busy="true">
+            <div v-for="n in 5" :key="n" class="skel-row" />
+          </div>
+
+          <!-- Tabel -->
+          <div v-else-if="products.length" :class="{ dim: loading }">
+            <ProductTable :products="products" @edit="openEdit" @remove="askDelete" />
+          </div>
+
+          <!-- Kosong -->
+          <div v-else-if="!error && !loading" class="empty">
+            <Icon name="box" :size="40" />
+            <template v-if="shownQuery">
+              <h3>Tidak ada hasil untuk “{{ shownQuery }}”</h3>
+              <p>Coba kata kunci lain atau longgarkan filter harga.</p>
+              <button class="btn btn-ghost" @click="resetFilters">Hapus pencarian</button>
+            </template>
+            <template v-else>
+              <h3>Belum ada produk</h3>
+              <p>Mulai dengan menambahkan produk pertamamu.</p>
+              <button class="btn btn-primary" @click="openCreate">
+                <Icon name="plus" :size="18" /> Tambah produk
+              </button>
+            </template>
+          </div>
+
+          <Pagination v-if="totalPages > 1" :page="page" :total-pages="totalPages" @change="goToPage" />
+        </div>
+      </section>
+    </div>
+  </div>
 
   <!-- Modal tambah / ubah -->
   <Modal :open="formOpen" :title="editing ? 'Edit produk' : 'Tambah produk'" @close="closeForm">
@@ -290,29 +392,33 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.topbar {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 1.5rem;
+.shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 100vh;
 }
-.topbar-inner {
+.content { width: 100%; max-width: 1180px; padding: 1.5rem 2rem 2.5rem; }
+
+.page-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-top: 1.25rem;
-  padding-bottom: 1.25rem;
+  margin-bottom: 1.5rem;
 }
-.topbar h1 { font-size: 1.5rem; }
-.subtitle { color: var(--muted); font-size: 0.925rem; }
+.page-head h1 { font-size: 1.6rem; }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  padding: 0.75rem;
-  margin-bottom: 0.75rem;
+.section { margin-bottom: 1.5rem; scroll-margin-top: 1rem; }
+.pad { padding: 1.1rem 1.25rem; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
 }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.75rem; }
 .search-box { position: relative; flex: 1 1 260px; }
 .search-box svg {
   position: absolute;
@@ -339,19 +445,13 @@ onBeforeUnmount(() => {
 }
 .alert span { flex: 1; }
 
-.meta { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0 0.75rem; }
+.dim { opacity: 0.55; pointer-events: none; transition: opacity 0.15s; }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 1rem;
-  transition: opacity 0.15s;
-}
-.grid.dim { opacity: 0.55; pointer-events: none; }
-
-.skeleton {
-  height: 170px;
-  background: linear-gradient(90deg, var(--surface) 25%, var(--hover) 50%, var(--surface) 75%);
+.skel-rows { display: flex; flex-direction: column; gap: 0.6rem; }
+.skel-row {
+  height: 54px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--hover) 25%, var(--border) 50%, var(--hover) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.2s infinite;
 }
@@ -365,18 +465,22 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   gap: 0.6rem;
-  padding: 3rem 1rem;
+  padding: 2.5rem 1rem;
   text-align: center;
   color: var(--muted);
 }
-.empty h2 { color: var(--text); font-size: 1.15rem; }
+.empty h3 { color: var(--text); font-size: 1.1rem; }
 
 .confirm-text { color: var(--muted); margin-bottom: 1.25rem; }
 .confirm-text strong { color: var(--text); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
 
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 1fr; }
+  .content { padding: 1rem 1rem 2rem; }
+}
 @media (max-width: 560px) {
-  .topbar-inner { flex-direction: column; align-items: stretch; }
+  .page-head { flex-direction: column; align-items: stretch; }
   .price { flex: 1 1 45%; }
 }
 </style>

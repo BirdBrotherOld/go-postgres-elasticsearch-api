@@ -210,3 +210,14 @@ func (h *ProductHandler) Reindex(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"message": "Reindex selesai", "indexed": indexed})
 }
+
+// GET /stats -> ringkasan katalog untuk dashboard
+func (h *ProductHandler) Stats(c *gin.Context) {
+	stats, err := h.pgRepo.Stats(c.Request.Context())
+	if err != nil {
+		log.Printf("stats pg: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil statistik"})
+		return
+	}
+	c.JSON(http.StatusOK, stats)
+}

@@ -22,6 +22,9 @@ export function searchProducts({ q, minPrice, maxPrice, page = 1, limit = 12, si
 export const listProducts = ({ page = 1, limit = 12, signal } = {}) =>
   request(`/products?page=${page}&limit=${limit}`, { signal })
 
+// Ringkasan untuk dashboard (dihitung PostgreSQL di backend)
+export const getStats = () => request('/stats')
+
 export const createProduct = (p) =>
   request('/products', { method: 'POST', body: JSON.stringify(p) })
 
